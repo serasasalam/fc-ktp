@@ -5,9 +5,11 @@ import {
   CreditCard,
   Loader2,
   RotateCcw,
+  ScanLine,
   Upload,
 } from "lucide-react";
 import type { BackSourceMode, KtpImageAsset, PrintMode } from "../types";
+import type { ScannerDpi } from "../hooks/useScannerBridge";
 import { KtpUploadBox } from "./KtpUploadBox";
 
 interface BackSideSourcePanelProps {
@@ -31,6 +33,12 @@ interface BackSideSourcePanelProps {
   onOpenManualBackCrop: () => void;
   onRunManualBackAiDetect: () => void;
   onLoadSampleBack: () => void;
+  /** Props Scan Langsung dari Printer (khusus tab Upload Manual Sisi Belakang) */
+  scannerConnected: boolean;
+  scannerDpi: ScannerDpi;
+  isScanningBack: boolean;
+  scanBackError: string | null;
+  onScanBackFromPrinter: () => void;
 }
 
 export const BackSideSourcePanel: React.FC<BackSideSourcePanelProps> = ({
@@ -52,6 +60,11 @@ export const BackSideSourcePanel: React.FC<BackSideSourcePanelProps> = ({
   onOpenManualBackCrop,
   onRunManualBackAiDetect,
   onLoadSampleBack,
+  scannerConnected,
+  scannerDpi,
+  isScanningBack,
+  scanBackError,
+  onScanBackFromPrinter,
 }) => {
   const permanentInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -187,19 +200,46 @@ export const BackSideSourcePanel: React.FC<BackSideSourcePanelProps> = ({
         </div>
       ) : (
         /* OPSI 2: UPLOAD MANUAL (UNTUK KARTU LAIN: SIM / BPJS / NPWP) */
-        <div className="space-y-3">
+        <div className="space-y-3.5">
           <p className="text-xs text-slate-600">
-            Khusus fotocopy kartu selain e-KTP (SIM, BPJS, NPWP, Kartu Pelajar). Anda bisa pilih file, drag &amp; drop, atau tekan{" "}
-            <span className="font-mono-num font-semibold text-slate-800">
-              Ctrl+V
-            </span>
-            .
+            Khusus fotocopy kartu selain e-KTP (SIM, BPJS, NPWP, Kartu Pelajar). Scan langsung dari printer atau unggah file di bawah.
           </p>
+
+          {/* Tombol Scan Langsung Sisi Belakang */}
+          <button
+            type="button"
+            disabled={isScanningBack || manualBackProcessing}
+            onClick={onScanBackFromPrinter}
+            className={`w-full inline-flex items-center justify-center gap-2.5 rounded-xl px-4 py-3 text-sm font-extrabold text-white transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-75 ${
+              scannerConnected
+                ? "bg-emerald-700 hover:bg-emerald-800"
+                : "bg-blue-700 hover:bg-blue-800"
+            }`}
+          >
+            {isScanningBack ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                <span>Sedang memindai dari printer... Mohon tunggu 5–15 detik.</span>
+              </>
+            ) : (
+              <>
+                <ScanLine className="h-4 w-4 shrink-0" />
+                <span>Scan Sisi Belakang ({scannerDpi} DPI)</span>
+              </>
+            )}
+          </button>
+
+          {scanBackError && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950 leading-relaxed">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <span>{scanBackError}</span>
+            </div>
+          )}
 
           <KtpUploadBox
             sideLabel="Sisi Belakang Kartu"
             asset={manualBackAsset}
-            isProcessing={manualBackProcessing}
+            isProcessing={manualBackProcessing || isScanningBack}
             isAiDetecting={manualBackAiLoading}
             errorMessage={manualBackError}
             compact

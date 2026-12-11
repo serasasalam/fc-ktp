@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Loader2,
   Printer,
   RotateCcw,
+  ScanLine,
   SlidersHorizontal,
 } from "lucide-react";
 import type {
@@ -37,6 +40,8 @@ import { A4PreviewSheet, PrintOnlyA4Sheet } from "./components/A4PreviewSheet";
 import { StepSettingsPanel } from "./components/StepSettingsPanel";
 import { DuplexFlipGuide, PrinterScaleReminder } from "./components/DuplexFlipGuide";
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAInstallButton";
+import { ScannerHeaderControl } from "./components/ScannerHeaderControl";
+import { useScannerBridge } from "./hooks/useScannerBridge";
 
 const CALIBRATION_STORAGE_KEY = "cetak_ktp_cepat_calibration_v1";
 const SAVED_EKTP_BACK_STORAGE_KEY = "cetak_ktp_cepat_saved_ektp_back_v1";
@@ -103,6 +108,13 @@ export default function App() {
   const [backAiLoading, setBackAiLoading] = useState(false);
   const [frontError, setFrontError] = useState<string | null>(null);
   const [backError, setBackError] = useState<string | null>(null);
+
+  // Jembatan Scanner Lokal Windows (localhost:5055)
+  const scannerBridge = useScannerBridge();
+  const [isScanningFront, setIsScanningFront] = useState(false);
+  const [isScanningBack, setIsScanningBack] = useState(false);
+  const [scanFrontError, setScanFrontError] = useState<string | null>(null);
+  const [scanBackError, setScanBackError] = useState<string | null>(null);
 
   // Modal crop manual
   const [cropModalSide, setCropModalSide] = useState<"front" | "back" | null>(null);
@@ -176,6 +188,36 @@ export default function App() {
       }
     },
     [ingestImageDataUrl]
+  );
+
+  // Scan langsung dari jembatan scanner lokal Windows -> otomatis masuk Auto-Detect & Auto-Crop
+  const handleDirectScan = useCallback(
+    async (side: "front" | "back") => {
+      if (isScanningFront || isScanningBack) return;
+
+      const setScanning = side === "front" ? setIsScanningFront : setIsScanningBack;
+      const setScanErr = side === "front" ? setScanFrontError : setScanBackError;
+      const setAssetErr = side === "front" ? setFrontError : setBackError;
+
+      setScanning(true);
+      setScanErr(null);
+      setAssetErr(null);
+      try {
+        const scannedFile = await scannerBridge.scanFromPrinter(
+          side === "front" ? "depan" : "belakang"
+        );
+        await handleFileSelect(side, scannedFile);
+      } catch (err: unknown) {
+        setScanErr(
+          err instanceof Error
+            ? err.message
+            : "Gagal memindai dari printer. Pastikan printer menyala dan JALANKAN-SCANNER.bat sudah dibuka."
+        );
+      } finally {
+        setScanning(false);
+      }
+    },
+    [isScanningFront, isScanningBack, scannerBridge, handleFileSelect]
   );
 
   // Global Ctrl+V Paste listener untuk kenyamanan operator kasir fotocopy
@@ -407,6 +449,8 @@ export default function App() {
     setBackSourceMode("default-ektp");
     setFrontError(null);
     setBackError(null);
+    setScanFrontError(null);
+    setScanBackError(null);
     setPermanentBackMessage(null);
     setPermanentBackError(null);
     setFilters(DEFAULT_FILTERS);
@@ -421,11 +465,13 @@ export default function App() {
       ? defaultBackProcessedUrl
       : backAsset?.processedUrl ?? null;
 
-  const canProceedToStep2 = Boolean(frontAsset) && !frontProcessing;
+  const canProceedToStep2 =
+    Boolean(frontAsset) && !frontProcessing && !isScanningFront;
   const canProceedToStep3 =
     Boolean(frontAsset) &&
     (!needsBackSide || Boolean(effectiveBackUrl)) &&
     !backProcessing &&
+    !isScanningBack &&
     !savingPermanentBack;
 
   const activeModalAsset =
@@ -441,8 +487,8 @@ export default function App() {
           APLIKASI LAYAR (Disembunyikan total saat mencetak lewat .no-print)
           ================================================================= */}
       <div className="no-print min-h-screen flex flex-col bg-[#F6F7F9] text-slate-900">
-        {/* Top Bar 3 Zona Bersih */}
-        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
+        {/* Top Bar 3 Zona Bersih + Indikator Status Scanner Lokal */}
+        <header className="md:sticky md:top-0 z-30 border-b border-slate-200 bg-white">
           <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-6 px-4 sm:px-6 lg:px-8 h-16">
             {/* Zona 1: Wordmark Tunggal */}
             <button
@@ -538,6 +584,14 @@ export default function App() {
               </button>
             ))}
           </div>
+          {/* Baris Status Jembatan Scanner Lokal Windows */}
+          <ScannerHeaderControl
+            status={scannerBridge.status}
+            scannerName={scannerBridge.scannerName}
+            settings={scannerBridge.settings}
+            onRefreshStatus={() => scannerBridge.checkStatus()}
+            onSaveSettings={scannerBridge.updateSettings}
+          />
         </header>
 
         {/* Konten Utama Workbench */}
@@ -565,10 +619,64 @@ export default function App() {
                   </p>
                 </div>
 
+                {/* Tombol Utama Scan Langsung dari Printer (Jembatan Scanner Lokal) */}
+                <div className="mb-5 space-y-3">
+                  <button
+                    type="button"
+                    disabled={isScanningFront || frontProcessing}
+                    onClick={() => handleDirectScan("front")}
+                    className={`w-full inline-flex items-center justify-center gap-3 rounded-xl px-6 py-4 text-base sm:text-lg font-extrabold text-white transition-colors shadow-xs cursor-pointer disabled:cursor-not-allowed disabled:opacity-80 ${
+                      scannerBridge.status === "connected"
+                        ? "bg-emerald-700 hover:bg-emerald-800"
+                        : "bg-blue-700 hover:bg-blue-800"
+                    }`}
+                  >
+                    {isScanningFront ? (
+                      <>
+                        <Loader2 className="h-5 w-5 animate-spin shrink-0" />
+                        <span>
+                          Sedang memindai dari printer... Mohon tunggu 5–15 detik.
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <ScanLine className="h-6 w-6 shrink-0" />
+                        <span>
+                          Scan KTP Sekarang
+                          {scannerBridge.status === "connected" &&
+                          scannerBridge.scannerName
+                            ? ` (${scannerBridge.scannerName})`
+                            : ` (${scannerBridge.settings.dpi} DPI)`}
+                        </span>
+                      </>
+                    )}
+                  </button>
+
+                  {scanFrontError && (
+                    <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 leading-relaxed">
+                      <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+                      <div>
+                        <p className="font-bold">Scanner Lokal Tidak Terhubung</p>
+                        <p className="mt-0.5 text-xs text-amber-900">
+                          {scanFrontError}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-3 pt-1">
+                    <div className="h-px flex-1 bg-slate-200" />
+                    <span className="text-xs font-medium text-slate-400">
+                      atau pilih file / seret / paste Ctrl+V di bawah
+                    </span>
+                    <div className="h-px flex-1 bg-slate-200" />
+                  </div>
+                </div>
+
                 <KtpUploadBox
                   sideLabel="Sisi Depan KTP"
                   asset={frontAsset}
-                  isProcessing={frontProcessing}
+                  isProcessing={frontProcessing || isScanningFront}
                   isAiDetecting={frontAiLoading}
                   errorMessage={frontError}
                   onSelectFile={(file) => handleFileSelect("front", file)}
@@ -765,6 +873,11 @@ export default function App() {
                     onLoadSampleBack={() =>
                       ingestImageDataUrl("back", generateSampleFlatbedScan("back"))
                     }
+                    scannerConnected={scannerBridge.status === "connected"}
+                    scannerDpi={scannerBridge.settings.dpi}
+                    isScanningBack={isScanningBack}
+                    scanBackError={scanBackError}
+                    onScanBackFromPrinter={() => handleDirectScan("back")}
                   />
                 )}
 
