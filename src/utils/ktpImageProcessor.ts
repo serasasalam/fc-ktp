@@ -766,3 +766,195 @@ export function generateSampleFlatbedScan(side: "front" | "back"): string {
   ctx.restore();
   return canvas.toDataURL("image/jpeg", 0.92);
 }
+
+/** Crop penuh 100% untuk gambar yang sudah pas rasio 85.6:54 */
+export const FULL_CARD_CROP: CropState = {
+  x: 0,
+  y: 0,
+  width: 1,
+  height: 1,
+  rotation90: 0,
+  fineAngle: 0,
+};
+
+/**
+ * Menghasilkan gambar sisi belakang e-KTP bawaan (fallback Canvas 300 DPI, 1011 x 638 px,
+ * tepat rasio 85.6 : 54) bernuansa biru muda dengan pola guilloche geometris khas belakang e-KTP Indonesia.
+ */
+export function generateDefaultEktpBackDataUrl(): string {
+  const w = OUTPUT_WIDTH_PX;
+  const h = OUTPUT_HEIGHT_PX;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+
+  // 1. Dasar gradien biru muda lembut khas sisi belakang e-KTP
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, "#d7eefb");
+  bg.addColorStop(0.45, "#bfe3f7");
+  bg.addColorStop(0.75, "#c9e8f9");
+  bg.addColorStop(1, "#aed9f2");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. Cahaya radial halus di tengah kartu
+  const rad = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, w * 0.52);
+  rad.addColorStop(0, "rgba(255, 255, 255, 0.52)");
+  rad.addColorStop(0.65, "rgba(255, 255, 255, 0.12)");
+  rad.addColorStop(1, "rgba(56, 138, 196, 0.14)");
+  ctx.fillStyle = rad;
+  ctx.fillRect(0, 0, w, h);
+
+  // 3. Pola gelombang halus (guilloche waves) melintang horizontal
+  ctx.save();
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < 18; i++) {
+    const baseY = 36 + i * 33;
+    ctx.strokeStyle = i % 2 === 0 ? "rgba(29, 107, 168, 0.14)" : "rgba(255, 255, 255, 0.35)";
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 12) {
+      const wave =
+        Math.sin((x / w) * Math.PI * 5 + i * 0.35) * 14 +
+        Math.cos((x / w) * Math.PI * 3 - i * 0.2) * 6;
+      if (x === 0) ctx.moveTo(x, baseY + wave);
+      else ctx.lineTo(x, baseY + wave);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 4. Rosette geometris melingkar di pusat (motif keamanan pola kartu)
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  for (let r = 68; r <= 238; r += 24) {
+    ctx.strokeStyle = "rgba(24, 97, 156, 0.16)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let deg = 0; deg <= 360; deg += 2) {
+      const a = (deg * Math.PI) / 180;
+      const mod = r + Math.sin(a * 16) * 8;
+      const px = Math.cos(a) * mod * 1.15;
+      const py = Math.sin(a) * mod * 0.88;
+      if (deg === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  // Ornamen cincin tengah lembut
+  ctx.strokeStyle = "rgba(20, 86, 142, 0.26)";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 126, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 114, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Siluet bintang / perisai geometris di tengah pola
+  ctx.fillStyle = "rgba(24, 97, 156, 0.15)";
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8 - Math.PI / 2;
+    const radPt = i % 2 === 0 ? 78 : 44;
+    const px = Math.cos(a) * radPt;
+    const py = Math.sin(a) * radPt;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 5. Pola garis sudut & bingkai halus keamanan
+  ctx.save();
+  ctx.strokeStyle = "rgba(24, 97, 156, 0.28)";
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(24, 24, w - 48, h - 48);
+
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(32, 32, w - 64, h - 64);
+
+  // Strip ornamen kiri-kanan halus
+  ctx.fillStyle = "rgba(29, 107, 168, 0.1)";
+  ctx.fillRect(46, 52, 86, h - 104);
+  ctx.fillRect(w - 132, 52, 86, h - 104);
+
+  // Garis mikro vertikal pada strip samping
+  ctx.strokeStyle = "rgba(29, 107, 168, 0.18)";
+  ctx.lineWidth = 1;
+  for (let x = 54; x <= 124; x += 8) {
+    ctx.beginPath();
+    ctx.moveTo(x, 60);
+    ctx.lineTo(x, h - 60);
+    ctx.stroke();
+  }
+  for (let x = w - 124; x <= w - 54; x += 8) {
+    ctx.beginPath();
+    ctx.moveTo(x, 60);
+    ctx.lineTo(x, h - 60);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  return canvas.toDataURL("image/png");
+}
+
+/**
+ * Menjalankan auto-detect + auto-rotate 90° + auto-crop 85.6:54 terhadap hasil scan
+ * belakang e-KTP asli, lalu mengompresinya ke JPEG 300 DPI (1011 x 638) yang tajam
+ * sekaligus ringan (~80-130 KB) agar aman disimpan permanen di localStorage.
+ */
+export async function autoCropForPermanentBackStorage(dataUrl: string): Promise<{
+  croppedUrl: string;
+  note: string;
+}> {
+  const img = await loadImageElement(dataUrl);
+  const detected = autoDetectKtpCanvas(img);
+  const rotatedCanvas = createRotatedCanvas(img, detected.crop.rotation90);
+  const workW = rotatedCanvas.width;
+  const workH = rotatedCanvas.height;
+
+  const outCanvas = document.createElement("canvas");
+  outCanvas.width = OUTPUT_WIDTH_PX;
+  outCanvas.height = OUTPUT_HEIGHT_PX;
+  const ctx = outCanvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Gagal memproses gambar sisi belakang.");
+  }
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, OUTPUT_WIDTH_PX, OUTPUT_HEIGHT_PX);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  const srcX = detected.crop.x * workW;
+  const srcY = detected.crop.y * workH;
+  const srcW = Math.max(1, detected.crop.width * workW);
+  const srcH = Math.max(1, detected.crop.height * workH);
+
+  ctx.drawImage(
+    rotatedCanvas,
+    srcX,
+    srcY,
+    srcW,
+    srcH,
+    0,
+    0,
+    OUTPUT_WIDTH_PX,
+    OUTPUT_HEIGHT_PX
+  );
+
+  return {
+    croppedUrl: outCanvas.toDataURL("image/jpeg", 0.88),
+    note: detected.note,
+  };
+}
+

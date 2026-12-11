@@ -1,5 +1,7 @@
 export type PrintMode = "single" | "duplex" | "side-by-side";
 
+export type BackSourceMode = "default-ektp" | "manual-upload";
+
 export type FilterMode = "bw" | "color";
 
 export type Rotation90 = 0 | 90 | 180 | 270;

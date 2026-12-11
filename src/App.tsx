@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import type {
+  BackSourceMode,
   CropState,
   DuplexCalibration,
   FilterSettings,
@@ -18,8 +19,11 @@ import type {
   PrintMode,
 } from "./types";
 import {
+  FULL_CARD_CROP,
+  autoCropForPermanentBackStorage,
   autoDetectKtpCanvas,
   detectKtpWithGeminiAI,
+  generateDefaultEktpBackDataUrl,
   generateSampleFlatbedScan,
   loadImageElement,
   readFileAsDataUrl,
@@ -27,6 +31,7 @@ import {
 } from "./utils/ktpImageProcessor";
 import { getMaxQuantityForMode } from "./utils/printLayout";
 import { KtpUploadBox } from "./components/KtpUploadBox";
+import { BackSideSourcePanel } from "./components/BackSideSourcePanel";
 import { ManualCropModal } from "./components/ManualCropModal";
 import { A4PreviewSheet, PrintOnlyA4Sheet } from "./components/A4PreviewSheet";
 import { StepSettingsPanel } from "./components/StepSettingsPanel";
@@ -34,6 +39,7 @@ import { DuplexFlipGuide, PrinterScaleReminder } from "./components/DuplexFlipGu
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAInstallButton";
 
 const CALIBRATION_STORAGE_KEY = "cetak_ktp_cepat_calibration_v1";
+const SAVED_EKTP_BACK_STORAGE_KEY = "cetak_ktp_cepat_saved_ektp_back_v1";
 
 const DEFAULT_FILTERS: FilterSettings = {
   mode: "bw",
@@ -60,14 +66,37 @@ function loadSavedCalibration(): DuplexCalibration {
   }
 }
 
+function loadSavedEktpBack(): string | null {
+  try {
+    const saved = localStorage.getItem(SAVED_EKTP_BACK_STORAGE_KEY);
+    if (saved && saved.startsWith("data:image/")) {
+      return saved;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
-  // Aset gambar sisi depan & belakang
+  // Aset gambar sisi depan & upload manual sisi belakang milik pelanggan saat ini
   const [frontAsset, setFrontAsset] = useState<KtpImageAsset | null>(null);
   const [backAsset, setBackAsset] = useState<KtpImageAsset | null>(null);
 
-  // Status loading & error terpisah untuk depan/belakang
+  // Sumber Sisi Belakang: Opsi 1 (Default e-KTP Bawaan/Tersimpan) vs Opsi 2 (Upload Manual)
+  const [backSourceMode, setBackSourceMode] = useState<BackSourceMode>("default-ektp");
+  const [builtInEktpBackRaw] = useState<string>(() => generateDefaultEktpBackDataUrl());
+  const [savedEktpBackRaw, setSavedEktpBackRaw] = useState<string | null>(loadSavedEktpBack);
+  const [defaultBackProcessedUrl, setDefaultBackProcessedUrl] = useState<string>(
+    () => loadSavedEktpBack() || generateDefaultEktpBackDataUrl()
+  );
+  const [savingPermanentBack, setSavingPermanentBack] = useState(false);
+  const [permanentBackMessage, setPermanentBackMessage] = useState<string | null>(null);
+  const [permanentBackError, setPermanentBackError] = useState<string | null>(null);
+
+  // Status loading & error terpisah untuk depan/belakang manual
   const [frontProcessing, setFrontProcessing] = useState(false);
   const [backProcessing, setBackProcessing] = useState(false);
   const [frontAiLoading, setFrontAiLoading] = useState(false);
@@ -164,9 +193,11 @@ export default function App() {
           if (!blob) continue;
           e.preventDefault();
 
-          // Tentukan sisi target berdasarkan langkah yang aktif
+          // Tentukan sisi target berdasarkan langkah dan mode sumber belakang yang aktif
           const targetSide: "front" | "back" =
-            step === 2 && printMode !== "single" ? "back" : "front";
+            step === 2 && printMode !== "single" && backSourceMode === "manual-upload"
+              ? "back"
+              : "front";
           handleFileSelect(targetSide, blob);
           break;
         }
@@ -175,12 +206,12 @@ export default function App() {
 
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [step, printMode, cropModalSide, handleFileSelect]);
+  }, [step, printMode, backSourceMode, cropModalSide, handleFileSelect]);
 
-  // Render ulang 300 DPI secara halus saat slider filter berubah
+  // Render ulang 300 DPI secara halus saat slider filter atau sumber belakang bawaan/tersimpan berubah
+  const activeDefaultBackRaw = savedEktpBackRaw ?? builtInEktpBackRaw;
   const filterRenderTimeout = useRef<number | null>(null);
   useEffect(() => {
-    if (!frontAsset && !backAsset) return;
     if (filterRenderTimeout.current) {
       window.clearTimeout(filterRenderTimeout.current);
     }
@@ -210,6 +241,14 @@ export default function App() {
             : prev
         );
       }
+      if (activeDefaultBackRaw) {
+        const nextDefaultBack = await renderProcessedKtp(
+          activeDefaultBackRaw,
+          FULL_CARD_CROP,
+          filters
+        );
+        setDefaultBackProcessedUrl(nextDefaultBack);
+      }
     }, 90);
 
     return () => {
@@ -217,9 +256,50 @@ export default function App() {
         window.clearTimeout(filterRenderTimeout.current);
       }
     };
-    // Sengaja hanya bergantung pada perubahan filter agar tidak memicu loop tak terbatas
+    // Sengaja hanya bergantung pada perubahan filter & sumber belakang e-KTP aktif
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters]);
+  }, [filters, activeDefaultBackRaw]);
+
+  // Simpan Permanen Scan Belakang e-KTP Asli ke localStorage (auto-crop 85.6:54)
+  const handleUploadPermanentEktpBack = async (file: File) => {
+    setSavingPermanentBack(true);
+    setPermanentBackError(null);
+    setPermanentBackMessage(null);
+    try {
+      const rawDataUrl = await readFileAsDataUrl(file);
+      const { croppedUrl } = await autoCropForPermanentBackStorage(rawDataUrl);
+      try {
+        localStorage.setItem(SAVED_EKTP_BACK_STORAGE_KEY, croppedUrl);
+      } catch {
+        throw new Error(
+          "Penyimpanan browser penuh. Coba unggah file gambar yang lebih kecil."
+        );
+      }
+      setSavedEktpBackRaw(croppedUrl);
+      setPermanentBackMessage(
+        "Scan belakang e-KTP asli berhasil di-crop 85,6 × 54 mm dan disimpan permanen."
+      );
+    } catch (err: unknown) {
+      setPermanentBackError(
+        err instanceof Error
+          ? err.message
+          : "Gagal memproses scan belakang e-KTP."
+      );
+    } finally {
+      setSavingPermanentBack(false);
+    }
+  };
+
+  const handleRestoreBuiltInEktpBack = () => {
+    try {
+      localStorage.removeItem(SAVED_EKTP_BACK_STORAGE_KEY);
+    } catch {
+      // Abaikan jika storage tidak tersedia
+    }
+    setSavedEktpBackRaw(null);
+    setPermanentBackError(null);
+    setPermanentBackMessage("Dikembalikan ke pola belakang e-KTP bawaan.");
+  };
 
   // Deteksi Cerdas AI (Gemini Vision bounding box)
   const handleRunAiDetect = async (side: "front" | "back") => {
@@ -319,11 +399,16 @@ export default function App() {
   };
 
   const handleResetAll = () => {
+    // Hanya menghapus scan milik pelanggan saat ini (depan & upload manual belakang).
+    // TIDAK menghapus scan belakang e-KTP permanen maupun kalibrasi printer di localStorage.
     setStep(1);
     setFrontAsset(null);
     setBackAsset(null);
+    setBackSourceMode("default-ektp");
     setFrontError(null);
     setBackError(null);
+    setPermanentBackMessage(null);
+    setPermanentBackError(null);
     setFilters(DEFAULT_FILTERS);
     setPreviewPage(1);
     setPrintTargetPage(1);
@@ -331,9 +416,17 @@ export default function App() {
   };
 
   const needsBackSide = printMode === "duplex" || printMode === "side-by-side";
+  const effectiveBackUrl =
+    backSourceMode === "default-ektp"
+      ? defaultBackProcessedUrl
+      : backAsset?.processedUrl ?? null;
+
   const canProceedToStep2 = Boolean(frontAsset) && !frontProcessing;
   const canProceedToStep3 =
-    Boolean(frontAsset) && (!needsBackSide || Boolean(backAsset)) && !backProcessing;
+    Boolean(frontAsset) &&
+    (!needsBackSide || Boolean(effectiveBackUrl)) &&
+    !backProcessing &&
+    !savingPermanentBack;
 
   const activeModalAsset =
     cropModalSide === "front"
@@ -651,36 +744,28 @@ export default function App() {
               {/* Kolom Kanan: Upload Sisi Belakang (jika diperlukan) + Pratinjau Filter Langsung */}
               <div className="lg:col-span-5 space-y-6">
                 {needsBackSide && (
-                  <div className="rounded-2xl border border-slate-200 bg-white p-6">
-                    <div className="mb-4">
-                      <h2 className="text-lg font-bold text-slate-900">
-                        Upload Sisi Belakang KTP
-                      </h2>
-                      <p className="mt-1 text-xs text-slate-600">
-                        Wajib diisi untuk mode{" "}
-                        {printMode === "duplex"
-                          ? "Bolak-Balik 2 Muka"
-                          : "Depan-Belakang 1 Halaman"}
-                        . Tekan <span className="font-mono-num font-semibold">Ctrl+V</span>{" "}
-                        untuk langsung menempel gambar sisi belakang.
-                      </p>
-                    </div>
-
-                    <KtpUploadBox
-                      sideLabel="Sisi Belakang KTP"
-                      asset={backAsset}
-                      isProcessing={backProcessing}
-                      isAiDetecting={backAiLoading}
-                      errorMessage={backError}
-                      compact
-                      onSelectFile={(file) => handleFileSelect("back", file)}
-                      onOpenManualCrop={() => setCropModalSide("back")}
-                      onRunAiDetect={() => handleRunAiDetect("back")}
-                      onLoadSample={() =>
-                        ingestImageDataUrl("back", generateSampleFlatbedScan("back"))
-                      }
-                    />
-                  </div>
+                  <BackSideSourcePanel
+                    printMode={printMode}
+                    backSourceMode={backSourceMode}
+                    onChangeBackSourceMode={setBackSourceMode}
+                    defaultBackPreviewUrl={defaultBackProcessedUrl}
+                    hasCustomPermanentBack={Boolean(savedEktpBackRaw)}
+                    isSavingPermanentBack={savingPermanentBack}
+                    permanentBackMessage={permanentBackMessage}
+                    permanentBackError={permanentBackError}
+                    onUploadPermanentBack={handleUploadPermanentEktpBack}
+                    onRestoreBuiltInBack={handleRestoreBuiltInEktpBack}
+                    manualBackAsset={backAsset}
+                    manualBackProcessing={backProcessing}
+                    manualBackAiLoading={backAiLoading}
+                    manualBackError={backError}
+                    onSelectManualBackFile={(file) => handleFileSelect("back", file)}
+                    onOpenManualBackCrop={() => setCropModalSide("back")}
+                    onRunManualBackAiDetect={() => handleRunAiDetect("back")}
+                    onLoadSampleBack={() =>
+                      ingestImageDataUrl("back", generateSampleFlatbedScan("back"))
+                    }
+                  />
                 )}
 
                 {/* Pratinjau Efek Filter pada Sisi Depan */}
@@ -771,7 +856,7 @@ export default function App() {
                     quantity={quantity}
                     page={printMode === "duplex" ? previewPage : 1}
                     frontUrl={frontAsset?.processedUrl ?? null}
-                    backUrl={backAsset?.processedUrl ?? null}
+                    backUrl={effectiveBackUrl}
                     showCutLines={showCutLines}
                     calibration={calibration}
                   />
@@ -1044,7 +1129,7 @@ export default function App() {
         quantity={quantity}
         targetPage={printMode === "duplex" ? printTargetPage : 1}
         frontUrl={frontAsset?.processedUrl ?? null}
-        backUrl={backAsset?.processedUrl ?? null}
+        backUrl={effectiveBackUrl}
         showCutLines={showCutLines}
         calibration={calibration}
       />
