@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
+  Download,
   Loader2,
   RefreshCw,
   Settings,
@@ -13,6 +14,7 @@ import type {
   ScannerDpi,
 } from "../hooks/useScannerBridge";
 import { DEFAULT_SCANNER_SETTINGS } from "../hooks/useScannerBridge";
+import { downloadWindowsScannerBridgeBat } from "../utils/scannerBridgeScript";
 
 interface ScannerHeaderControlProps {
   status: ScannerConnectionState;
@@ -212,6 +214,33 @@ export const ScannerHeaderControl: React.FC<ScannerHeaderControlProps> = ({
                     </p>
                   </button>
                 </div>
+              </div>
+
+              {/* Unduh File JALANKAN-SCANNER.bat versi stabil Canon G2730 */}
+              <div className="border-t border-slate-200 pt-4 space-y-2">
+                <p className="text-xs font-bold text-slate-900">
+                  Butuh Jembatan Scanner Windows (Canon G2730 / Epson / HP)?
+                </p>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Unduh file <span className="font-mono-num font-semibold">JALANKAN-SCANNER.bat</span> versi perbaikan (bebas error <span className="font-mono-num">Specified cast is not valid</span>) lalu klik dua kali di PC kasir.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    let portNum = 5055;
+                    try {
+                      const u = new URL(draftUrl);
+                      if (u.port) portNum = parseInt(u.port, 10) || 5055;
+                    } catch {
+                      // default 5055
+                    }
+                    downloadWindowsScannerBridgeBat(portNum);
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-bold text-blue-800 hover:bg-blue-100 cursor-pointer"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  Download JALANKAN-SCANNER.bat (Versi Perbaikan)
+                </button>
               </div>
             </div>
 

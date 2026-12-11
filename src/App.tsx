@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
   Loader2,
   Printer,
   RotateCcw,
@@ -42,6 +43,7 @@ import { DuplexFlipGuide, PrinterScaleReminder } from "./components/DuplexFlipGu
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAInstallButton";
 import { ScannerHeaderControl } from "./components/ScannerHeaderControl";
 import { useScannerBridge } from "./hooks/useScannerBridge";
+import { downloadWindowsScannerBridgeBat } from "./utils/scannerBridgeScript";
 
 const CALIBRATION_STORAGE_KEY = "cetak_ktp_cepat_calibration_v1";
 const SAVED_EKTP_BACK_STORAGE_KEY = "cetak_ktp_cepat_saved_ektp_back_v1";
@@ -655,11 +657,32 @@ export default function App() {
                   {scanFrontError && (
                     <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 leading-relaxed">
                       <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-                      <div>
-                        <p className="font-bold">Scanner Lokal Tidak Terhubung</p>
-                        <p className="mt-0.5 text-xs text-amber-900">
+                      <div className="space-y-2">
+                        <p className="font-bold">
+                          {scannerBridge.status === "connected"
+                            ? "Gagal Memindai dari Scanner"
+                            : "Scanner Lokal Tidak Terhubung"}
+                        </p>
+                        <p className="text-xs text-amber-900">
                           {scanFrontError}
                         </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            let portNum = 5055;
+                            try {
+                              const u = new URL(scannerBridge.settings.bridgeUrl);
+                              if (u.port) portNum = parseInt(u.port, 10) || 5055;
+                            } catch {
+                              // default 5055
+                            }
+                            downloadWindowsScannerBridgeBat(portNum);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-bold text-amber-950 hover:bg-amber-100 cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Download JALANKAN-SCANNER.bat (Perbaikan Canon G2730)
+                        </button>
                       </div>
                     </div>
                   )}

@@ -41,6 +41,7 @@ function loadScannerSettings(): ScannerBridgeSettings {
 interface StatusResponsePayload {
   connected?: boolean;
   scannerName?: string;
+  scanner?: string;
   name?: string;
   device?: string;
   printer?: string;
@@ -77,8 +78,14 @@ export function useScannerBridge() {
         const data = (await res.json()) as StatusResponsePayload;
         if (data && data.connected === true) {
           const detectedName =
-            (data.scannerName || data.name || data.device || data.printer || "")
-              .trim() || "Scanner Lokal";
+            (
+              data.scannerName ||
+              data.scanner ||
+              data.name ||
+              data.device ||
+              data.printer ||
+              ""
+            ).trim() || "Scanner Lokal";
           setScannerName(detectedName);
           setStatus("connected");
           return true;
@@ -156,6 +163,13 @@ export function useScannerBridge() {
             }
           } catch {
             // Abaikan error parsing detail
+          }
+
+          const isWiaCastError = /specified cast is not valid/i.test(serverDetail);
+          if (isWiaCastError) {
+            throw new Error(
+              "Scanner terhubung & mulai memindai, tetapi skrip jembatan lama gagal mengonversi gambar dari driver Canon (Specified cast is not valid). Silakan klik tombol unduh JALANKAN-SCANNER.bat versi perbaikan di bawah ini lalu jalankan ulang."
+            );
           }
 
           throw new Error(
