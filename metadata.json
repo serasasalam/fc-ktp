@@ -1,0 +1,6 @@
+{
+  "name": "Cetak KTP Cepat",
+  "description": "Aplikasi web untuk operator fotocopy mencetak e-KTP ukuran asli 85.6x54mm di kertas A4 dengan auto-crop, deteksi AI, dan mirroring duplex manual Canon G2730.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
