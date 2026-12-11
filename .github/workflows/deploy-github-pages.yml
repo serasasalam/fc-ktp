@@ -27,7 +27,7 @@ jobs:
           node-version: 22
 
       - name: Install dependensi
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Build aplikasi untuk GitHub Pages
         env:
